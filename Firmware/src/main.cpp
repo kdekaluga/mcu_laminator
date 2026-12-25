@@ -1,6 +1,6 @@
 #include "includes.h"
 
-void ProcessEncoderButton()
+void TimerProcessEncoderButton()
 {
     static uint16_t buttonDownTime = 0u;
     if (!(PINC & BV(PC_ENC_SW)))
@@ -35,7 +35,7 @@ void ProcessEncoderButton()
     }
 }
 
-void ProcessAdditionalButton()
+void TimerProcessAdditionalButton()
 {
     static uint8_t buttonDownTime = 0u;
     if (!(PINB & BV(PB_BUTTON)))
@@ -56,100 +56,29 @@ void ProcessAdditionalButton()
     }
 }
 
-void SetDdsInternal(uint8_t frequency, const bool forward)
+void TimerProcessHeaterPid()
 {
-    struct Amplitude
-    {
-        uint8_t m_frequency;
-        uint8_t m_amplitude;
-    };
+    static uint8_t pidCounter = 0u;
+    constexpr uint8_t counterLimit = 125u;
 
-    // Amplitude lookup table
-    static const Amplitude amplitudePoints[] PROGMEM =
-    {
-        {5u, 79u},
-        {10u, 84u},
-        {15u, 89u},
-        {20u, 96u},
-        {25u, 103u},
-        {30u, 111u},
-        {35u, 119u},
-        {40u, 127u},
-        {45u, 140u},
-        {50u, 163u},
-        {55u, 200u},
-        {60u, 255u},
-        {0u, 0u},
-    };
-
-    // Linearly interpolates the amplitude between two given points
-    const auto GetAmplitude = [](const uint8_t frequency) -> uint8_t
-    {
-        const Amplitude* aTable = amplitudePoints;
-        uint8_t prevFreq = pgm_read_byte(&aTable->m_frequency);
-        uint8_t prevAmpl = pgm_read_byte(&aTable->m_amplitude);
-
-        // Everything below the first frequency has amplitude of the first record
-        if (frequency <= prevFreq)
-            return prevAmpl;
-
-        for (;;)
-        {
-            ++aTable;
-            const uint8_t freq = pgm_read_byte(&aTable->m_frequency);
-            const uint8_t ampl = pgm_read_byte(&aTable->m_amplitude);
-
-            // If we reach the table end, return the last valid amplitude
-            if (!freq)
-                return prevAmpl;
-
-            if (frequency < freq)
-            {
-                // Since max(ampl - prevAmpl) = 55 and max(frequency - prevFreq) = 4,
-                // 8-bit calculations are enough here
-                return (frequency - prevFreq)*(ampl - prevAmpl)/(freq - prevFreq) + prevAmpl;
-            }
-
-            prevFreq = freq;
-            prevAmpl = ampl;
-        }
-    };
-
-    // Don't allow to set 0 Hz
-    if (!frequency)
-        frequency = 1u;
-
-    // First, calculate the values
-    const uint8_t ddsPhaseInc = static_cast<uint8_t>(((static_cast<uint32_t>(frequency) << 16u) + 15625ul)/31250ul);
-    const uint8_t ddsAmplitude = GetAmplitude(frequency);
-
-    // And then change them all at once
-    g_ddsPhaseInc = ddsPhaseInc;
-    g_ddsAmplitude = ddsAmplitude;
-    g_ddsCh2PhaseShift = forward ? 64 : -64;
-    g_ddsCurrentForwardFlag = forward;
-}
-
-void ProcessDds()
-{
-    // Normal motor rotation
-    if (!g_ddsAntiGapCounter)
-        return;
-
-    // Check if we've passed the gap
-    if (!--g_ddsAntiGapCounter)
-        SetDdsInternal(g_ddsCurrentFrequency, g_ddsCurrentForwardFlag);
-}
-
-void ProcessHeaterPid()
-{
     if (!g_heaterOn)
     {
         g_pidI = 0;
-        OCR1A = 0;
+        OCR1A = 0u;
+        g_timerSlowPwmValue = 0u;
+
+        // Run the PID code instantly when the heater is switched on
+        pidCounter = counterLimit - 1u;
+
         return;
     }
 
+    // Compute the PID algorithm once a second
+    if (++pidCounter != counterLimit)
+        return;
+
+    pidCounter = 0u;
+    
     // 24.8
     const int32_t error = (static_cast<int32_t>(g_heaterTargetTemperature) << 8) - g_heaterCorrectedTemperature;
     // (16.16*24.8 + 16.16*(24.8 + 24.8)) >> 8 = 16.16
@@ -171,60 +100,40 @@ void ProcessHeaterPid()
         g_pidI += error;
     }
 
-    // 16.16
-    out *= TIMER1_PWM_DIVIDER;
-    OCR1A = static_cast<uint16_t>(out >> 16);
+    // Adjust the heater hardware PWM and slow software PWM
+    OCR1A = static_cast<uint16_t>((out*TIMER1_PWM_DIVIDER) >> 16);
+    g_timerSlowPwmValue = static_cast<uint8_t>((out*SLOW_PWM_MAX) >> 16);
+}
+
+void TimerProcessSoftPwm()
+{
+    // Slow Soft PWM for the heater power display
+    static uint8_t pwmCounter = 0u;
+    static uint8_t pwmValue = 0u;
+
+    if (++pwmCounter == SLOW_PWM_MAX)
+    {
+        pwmCounter = 0u;
+
+        // Update the PWM value at counter reset to prevent glitching
+        pwmValue = g_timerSlowPwmValue;
+        if (pwmValue)
+            g_timerSlowPwmState = true;
+    }
+
+    if (pwmCounter == pwmValue)
+        g_timerSlowPwmState = false;
 }
 
 void Timer125Hz()
 {
     ++g_timerCounter;
-    
-    ProcessEncoderButton();
-    ProcessAdditionalButton();
-    ProcessDds();
 
-    // Call the PID algorithm once a second
-    static uint8_t pidCounter = 0u;
-    if (++pidCounter == 125u)
-    {
-        pidCounter = 0u;
-        ProcessHeaterPid();
-    }
-}
-
-void SetDdsUser(uint8_t frequency, const bool forward)
-{
-    // Limit the frequency
-    if (!frequency)
-        frequency = 1u;
-    else if (frequency > DDS_FREQUENCY_MAX)
-        frequency = DDS_FREQUENCY_MAX;
-
-    g_ddsCurrentFrequency = frequency;
-
-    // If the target speed is fast enough, just set it
-    if (frequency >= DDS_ANTI_GAP_FREQUENCY)
-        return SetDdsInternal(frequency, forward);
-
-    // If we don't change the direction, just instantly adjust the speed
-    if (forward == g_ddsCurrentForwardFlag)
-    {
-        // If we're already currently passing the gap, the ProcessDds() function
-        // called from the timer ISR will adjust the speed itself when the gap is passed
-        if (!g_ddsAntiGapCounter)
-            SetDdsInternal(frequency, forward);
-
-        return;
-    }
-
-    // Otherwise shortly speed up the motor in reverse direction to quickly pass the gap
-    SetDdsInternal(DDS_ANTI_GAP_FREQUENCY, forward);
-
-    // If we're already passing the gap and decided to change the direction, just pass the gap
-    // we've already passed backwards
-    const uint8_t gapToPass = DDS_ANTI_GAP_COUNT - g_ddsAntiGapCounter;
-    g_ddsAntiGapCounter = gapToPass ? gapToPass : 1u;
+    TimerProcessSoftPwm();
+    TimerProcessEncoderButton();
+    TimerProcessAdditionalButton();
+    TimerProcessDds();
+    TimerProcessHeaterPid();
 }
 
 void Init()
@@ -297,7 +206,7 @@ uint8_t WaitForTimerTick()
 
 int main()
 {
-    // Copy some constants
+    // Init some constants
     g_heaterTempCorrectionFactor = static_cast<uint16_t>(HEATER_CORRECTION_FACTOR*256);
     g_pidKP = static_cast<int32_t>(HEATER_PID_KP*0x10000);
     g_pidKI = static_cast<int32_t>(HEATER_PID_KI*0x10000);
@@ -308,52 +217,68 @@ int main()
     static const uint8_t helloString[8] PROGMEM = {LED_D, LED_I, LED_G, LED_I, LED_L, LED_A, LED_M1, LED_M2};
     memcpy_P(g_display, helloString, sizeof(helloString));
     max7219::CopyDisplay();
-    utils::HardDelay(100);
+    utils::HardDelay(75u);
+
+    // Use the speed table to control the motor speed non-linearly
+    static const uint8_t speedTable[27] PROGMEM = {5u, 6u, 7u, 8u, 9u, 10u, 11u, 12u, 13u, 14u, 15u, 17u, 19u,
+        21u, 23u, 25u, 27u, 30u, 33u, 36u, 40u, 45u, 50u, 55u, 60u, 65u, 70u};
+
+    // Select the correct initial speed index
+    uint8_t speedIndex = COUNTOF(speedTable) - 1;
+    for (uint8_t i = 0u; i < COUNTOF(speedTable); ++i)
+    {
+        if (pgm_read_byte(&speedTable[i]) >= DDS_DEFAULT_FREQUENCY)
+        {
+            speedIndex = i;
+            break;
+        }
+    }
 
     // Whether we are changing something
     bool changeMode = false;
     // If we are in the change mode, what we are changing (temperature or speed)
     bool changeTemp = true;
-    // Counter to exit the change mode when the user does nothing
-    uint16_t changeModeExitCounter = 0u;
+    // Counts how many ticks elapsed since some point of interest
+    uint16_t tickCounter = 0u;
 
     for(;;)
     {
-        const uint8_t elapsedTicks = WaitForTimerTick();
+        uint8_t elapsed = WaitForTimerTick();
         if (changeMode)
         {
-            changeModeExitCounter += elapsedTicks;
-            
-            // Exit change mode if nothing is happening
-            if (changeModeExitCounter >= 625u)
+            tickCounter += elapsed;
+    
+            // Exit change mode if nothing is happening quite long (5 seconds)
+            if (tickCounter >= 660u)
             {
                 changeMode = false;
-                changeModeExitCounter = 0u;
+                tickCounter = 0u;
             }
         }
 
         max7219::ClearScreen();
 
-        // Use LED to display the heater state
-        if (g_heaterOn)
-            PORTB |= BV(PB_LED);
-        else
-            PORTB &= ~BV(PB_LED);
-
-        // Print temperature.
-        // Heater temperature in the normal mode and target temperature in the change mode
+        // Use the standalone LED to display the whether the heater is on
+        g_timer0LedBrightness = g_heaterOn ? LED_BRIGHTNESS : 0u;
+        
+        // Print temperature:
+        // heater temperature in the normal mode and target temperature in the change mode
         if (!changeMode || !changeTemp)
         {
-            utils::I8ToString(g_heaterCorrectedTemperature >> 8, g_display, 2u);
+            utils::I8ToString(static_cast<uint8_t>(g_heaterCorrectedTemperature >> 8), g_display, 2u);
         }
         else
         {
-            if (!(changeModeExitCounter & 0x20))
+            if (!(tickCounter & 0x20u))
                 utils::I8ToString(g_heaterTargetTemperature, g_display, 2u);
         }
         g_display[3] = LED_DEGREE;
 
-        if (!changeMode || changeTemp || !(changeModeExitCounter & 0x20))
+        // Use the decimal dot to show the actual heater PWM
+        if (g_timerSlowPwmState)
+            g_display[3] |= LED_DOT;
+
+        if (!changeMode || changeTemp || !(tickCounter & 0x20u))
         {
             utils::I8ToString(g_ddsCurrentFrequency, g_display + 5, 2u);
             if (!g_ddsCurrentForwardFlag)
@@ -374,7 +299,8 @@ int main()
             else
                 changeMode = true;
 
-            changeModeExitCounter = 0u;
+            // Reset the tick counter to 0x38 so the value being edited quickly blinks
+            tickCounter = 0x38u;
         }
         else if (key == KeyState::DownLong)
         {
@@ -389,6 +315,7 @@ int main()
         if (!changeMode)
         {
             changeMode = true;
+            tickCounter = 0x38u;
             continue;
         }
 
@@ -420,13 +347,11 @@ int main()
         }
         else
         {
-            SetDdsUser(
-                processChange(g_ddsCurrentFrequency, delta, USER_MIN_FREQ, USER_MAX_FREQ, USER_FREQ_STEP),
-                g_ddsCurrentForwardFlag
-            );
+            speedIndex = processChange(speedIndex, delta, 0, COUNTOF(speedTable) - 1, 1u);
+            SetDdsUser(pgm_read_byte(&speedTable[speedIndex]), g_ddsCurrentForwardFlag);
         }
 
-        changeModeExitCounter = 0u;
+        tickCounter = 0u;
     }
 
 }

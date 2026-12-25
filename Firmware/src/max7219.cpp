@@ -14,20 +14,28 @@ namespace max7219 {
 
 void MaxWriteWord(uint16_t word)
 {
-	const uint8_t portVal = PORTB & ~(BV(PB_MAX_SCK) | BV(PB_MAX_DATA) | BV(PB_MAX_LOAD));
+	// Use the simple single bit OR and AND operations which are compiled into
+	// the non-interruptable sbi and cbi commands. Thus the timer0 interrupt routine
+	// can freely implement the soft PWM algorithm to control the LED brightness
+	PORTB &= ~BV(PB_MAX_LOAD);
 
-    // Thanks to poor GCC optimization the code below is faster than one-liner
+	// Thanks to poor GCC optimization the code below is faster than one-liner
     // for (uint16_t bitVal = 0x8000; bitVal; bitVal >>= 1)
 	uint16_t bitVal = 0x8000;
 	for (uint8_t i = 0; i < 16; ++i, bitVal >>= 1)
 	{
-		const uint8_t newVal = portVal | ((word & bitVal) ? BV(PB_MAX_DATA) : 0);
-		PORTB = newVal;
-		PORTB = newVal | BV(PB_MAX_SCK);
+		PORTB &= ~BV(PB_MAX_SCK);
+
+		if (word & bitVal)
+			PORTB |= BV(PB_MAX_DATA);
+		else
+			PORTB &= ~BV(PB_MAX_DATA);
+
+		PORTB |= BV(PB_MAX_SCK);
 	}
 	
 	// Load data to MAX
-	PORTB = portVal | BV(PB_MAX_LOAD);
+	PORTB |= BV(PB_MAX_LOAD);
 }
 
 void Init()

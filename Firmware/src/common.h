@@ -33,6 +33,8 @@
 #define PD_SQ0B 2
 #define PD_OC0B 5
 
+#define LED_PWM_MAX 64
+
 // Display symbols
 #define LED_0 0b01111110
 #define LED_1 0b00110000
@@ -46,6 +48,7 @@
 #define LED_9 0b01111011
 
 #define LED_MINUS 0b00000001
+#define LED_DOT 0b10000000
 
 #define LED_A 0b01110111
 #define LED_B LED_8

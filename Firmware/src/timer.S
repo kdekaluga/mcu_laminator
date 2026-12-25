@@ -390,6 +390,26 @@ timer0_enc_not_changed:
     ; Reset the watchdog
     wdr
 
+    // Control the standalone LED brightness by a software PWM
+    lds     R16, (g_timer0LedPwmCounter)
+    lds     R17, (g_timer0LedBrightness)
+    inc     R16
+
+    cp      R16, R17
+    brcs    timer0_led_not_off
+    cbi     PORTB, PB_LED
+timer0_led_not_off:
+
+    cpi     R16, LED_PWM_MAX
+    brne    timer0_led_save_counter
+
+    clr     R16
+    cpse    R16, R17
+    sbi     PORTB, PB_LED
+
+timer0_led_save_counter:
+    sts     (g_timer0LedPwmCounter), R16
+
     ; 125 Hz application timer
     ; To get 125 Hz we need to divide 31250 by 250
     lds     R16, (g_timer0Divider)
@@ -398,15 +418,14 @@ timer0_enc_not_changed:
     cpi     R16, 250
     brne    timer0_not_call_125_hz
 
-    ldi     R16, 0
-    sts     (g_timer0Divider), R16
+    clr     R1
+    sts     (g_timer0Divider), R1
 
     ; Allow the application timer to run longer
     sei
 
     ; R0, R1, R30 and R31 are already saved
     MPUSH   18, 27
-    clr     R1
     call    Timer125Hz
     MPOP    18, 27
    

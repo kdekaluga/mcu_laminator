@@ -7,6 +7,7 @@
 
 #include <stdint.h>
 
+// *** DDS ***
 // The next PORTD value (used to sync manual output pins with the PWM ones)
 var uint8_t volatile g_nextPortD;
 
@@ -24,7 +25,7 @@ var uint8_t g_ddsCurrentFrequency;
 var bool g_ddsCurrentForwardFlag;
 var uint8_t volatile g_ddsAntiGapCounter;
 
-// ADC
+// *** ADC ***
 // ADC source: 0x00 = heater sensor, 0x80 = ambient sensor
 var uint8_t volatile g_adcSource;
 var uint8_t volatile g_adcSampleCount;
@@ -41,7 +42,7 @@ var uint16_t g_heaterTempCorrectionFactor;
 // Corrected heater temperature in 8.8 format
 var uint16_t volatile g_heaterCorrectedTemperature;
 
-// Heater PID
+// *** PID ***
 var bool g_heaterOn;
 var uint8_t g_heaterTargetTemperature;
 
@@ -50,12 +51,10 @@ var int32_t g_pidKP;
 var int32_t g_pidKI;
 var int32_t g_pidI;
 
-
-// Encoder
-
+// *** Keys ***
 enum class KeyState : uint8_t
 {
-    None = 0,
+    None = 0u,
     Down,
     Up,
     DownLong,
@@ -69,16 +68,23 @@ var uint8_t volatile g_encoderPosition;
 var KeyState volatile g_encoderKey;
 var KeyState volatile g_buttonKey;
 
-// Timer divider
+// *** Timer ***
+// Timer divider for the assembler code which is called 31250 timer per second
 var uint8_t volatile g_timer0Divider;
+var uint8_t volatile g_timer0LedPwmCounter;
+var uint8_t g_timer0LedBrightness;
 
-// Timer counter
+// 125 Hz timer counter
 var uint8_t volatile g_timerCounter;
 
-// Display
+// Soft PWM for the standalone LED
+var uint8_t g_timerSlowPwmValue;
+var bool volatile g_timerSlowPwmState;
+
+// *** Display ***
 var uint8_t g_display[8];
 
-// Program memory data
+// *** Const data ***
 const extern uint8_t pm_sineTable[256] PROGMEM;
 const extern uint16_t pm_adcTempLookupTable[1024] PROGMEM;
 const extern uint8_t g_digitMap[10] PROGMEM;

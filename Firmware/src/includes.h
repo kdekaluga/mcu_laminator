@@ -23,10 +23,6 @@
 #define DDS_ANTI_GAP_FREQUENCY 60u
 #define DDS_ANTI_GAP_COUNT 48u
 
-#define USER_MAX_FREQ 70u
-#define USER_MIN_FREQ 5u
-#define USER_FREQ_STEP 5u
-
 #define HEATER_DEFAULT_TARGET_TEMP 120u
 #define HEATER_CORRECTION_FACTOR 1.72f
 #define HEATER_PID_KP 0.100f
@@ -35,6 +31,10 @@
 #define USER_MAX_TEMP 210u
 #define USER_MIN_TEMP 30u
 #define USER_TEMP_STEP 5u
+
+#define LED_BRIGHTNESS 16u
+
+#define SLOW_PWM_MAX 125u
 
 // Key down delays
 #define KD_DELAY_SHORT 2u
@@ -53,6 +53,7 @@
 #include "common.h"
 #include "data.h"
 #include "max7219.h"
+#include "dds.h"
 
 extern "C" void Timer125Hz();
 
