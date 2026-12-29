@@ -21,8 +21,8 @@ void MaxWriteWord(uint16_t word)
 
 	// Thanks to poor GCC optimization the code below is faster than one-liner
     // for (uint16_t bitVal = 0x8000; bitVal; bitVal >>= 1)
-	uint16_t bitVal = 0x8000;
-	for (uint8_t i = 0; i < 16; ++i, bitVal >>= 1)
+	uint16_t bitVal = 0x8000u;
+	for (uint8_t i = 0u; i < 16u; ++i, bitVal >>= 1)
 	{
 		PORTB &= ~BV(PB_MAX_SCK);
 
@@ -54,8 +54,8 @@ void CopyDisplay()
 	// is always initialized and thus is immune to any interferences.
     Init();
 
-	for (uint8_t i = 0; i < 8; ++i)
-		MaxWriteWord((static_cast<uint16_t>(i + 1) << 8) | g_display[7 - i]);
+	for (uint8_t i = 0u; i < 8u; ++i)
+		MaxWriteWord((static_cast<uint16_t>(i + 1u) << 8) | g_display[7u - i]);
 }
 
 void ClearScreen()

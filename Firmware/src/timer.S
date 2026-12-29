@@ -337,8 +337,9 @@ timer0_adc_not_ready:
     sts     (g_encoderPins), R16
 
     ; Check if the change is invalid
+    lds     ZL, (g_encoderAccumulator)
     cpi     R17, BV(PC_ENC_DT) | BV(PC_ENC_CLK)
-    breq    timer0_enc_not_changed
+    breq    timer0_enc_invalid
 
     ; Restore the old value back (R17 = old, R16 = new)
     eor     R17, R16
@@ -351,11 +352,11 @@ timer0_adc_not_ready:
     eor     R17, R16
 
     ; If the result bit is 1, we increment the accumulator and decrement it otherwise
-    lds     ZL, (g_encoderAccumulator)
     inc     ZL
     sbrs    R17, PC_ENC_CLK
     subi    ZL, 2
 
+timer0_enc_invalid:
     ; If the new state reached C1D1, we need to update the current encoder position
     cpi     R16, BV(PC_ENC_DT) | BV(PC_ENC_CLK)
     brne    timer0_enc_save_acc

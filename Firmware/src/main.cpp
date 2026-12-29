@@ -258,7 +258,7 @@ int main()
 
         max7219::ClearScreen();
 
-        // Use the standalone LED to display the whether the heater is on
+        // Use the standalone LED to display whether the heater is on
         g_timer0LedBrightness = g_heaterOn ? LED_BRIGHTNESS : 0u;
         
         // Print temperature:
